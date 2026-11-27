@@ -7,7 +7,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 
 import store
-from config import DATA_DIR
+from config import DATA_DIR, UPLOAD_DIR
 
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
@@ -28,10 +28,11 @@ def load_file(path: Path):
     return path.read_text(encoding="utf-8"), [(0, 1)]
 
 
-def build_chunks(path: Path):
+def build_chunks(path: Path, source_name: str | None = None):
     text, starts = load_file(path)
     if not text.strip():
         return []
+    source = source_name or path.name
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP, add_start_index=True
     )
@@ -40,12 +41,17 @@ def build_chunks(path: Path):
     for i, doc in enumerate(splitter.create_documents([text])):
         start = max(doc.metadata.get("start_index", 0), 0)
         page = starts[max(bisect.bisect_right(offsets, start) - 1, 0)][1]
-        chunks.append({"id": f"{path.name}-c{i}", "text": doc.page_content, "source": path.name, "page": page})
+        chunks.append({"id": f"{source}-c{i}", "text": doc.page_content, "source": source, "page": page})
     return chunks
 
 
 def main():
-    files = sorted(p for p in DATA_DIR.glob("*") if p.suffix.lower() in {".pdf", ".md", ".txt"})
+    files = sorted(
+        p
+        for directory in {DATA_DIR, UPLOAD_DIR}
+        for p in directory.glob("*")
+        if p.is_file() and not p.name.startswith(".upload-") and p.suffix.lower() in {".pdf", ".md", ".txt"}
+    )
     if not files:
         sys.exit(f"No .pdf/.md/.txt files found in {DATA_DIR}")
     chunks = []

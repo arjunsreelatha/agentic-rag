@@ -15,7 +15,7 @@ RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTr
 COPY . .
 
 # Run as a normal user, not root: the code sandbox executes generated Python
-RUN useradd -m app && mkdir -p chroma_db artifacts .mplcache && chown -R app:app /app
+RUN useradd -m app && mkdir -p chroma_db artifacts .mplcache uploads && chown -R app:app /app
 USER app
 
 EXPOSE 8000 8001

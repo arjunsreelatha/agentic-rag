@@ -3,6 +3,7 @@ venv/
 __pycache__/
 chroma_db/
 artifacts/
+uploads/
 .mplcache/
 .chainlit/
 chainlit.md

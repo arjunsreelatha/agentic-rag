@@ -10,6 +10,7 @@ services:
       - ./data:/app/data:ro   # your documents
       - chroma:/app/chroma_db # the search index survives restarts
       - artifacts:/app/artifacts
+      - uploads:/app/uploads  # documents uploaded through the API
 
   ui:
     image: agentic-rag
@@ -24,3 +25,4 @@ services:
 volumes:
   chroma:
   artifacts:
+  uploads:

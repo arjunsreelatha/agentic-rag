@@ -138,6 +138,91 @@ def test_api(fake):
     assert client.get("/artifacts/..%2F..%2Fetc%2Fpasswd").status_code == 404
 
 
+def test_document_upload_indexes_and_persists(tmp_path, monkeypatch):
+    stored = {}
+    content = "# Quarterly report\nRevenue increased."
+
+    def build_chunks(path, source_name):
+        assert path.read_text(encoding="utf-8") == content
+        return [{"id": f"{source_name}-c0", "text": content, "source": source_name, "page": 1}]
+
+    monkeypatch.setattr(api, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(api, "build_chunks", build_chunks)
+    monkeypatch.setattr(
+        api.store,
+        "replace_source",
+        lambda source, chunks: stored.update(source=source, chunks=chunks),
+    )
+
+    response = TestClient(api.app).post(
+        "/documents",
+        files={"file": ("../../quarterly.md", content.encode("utf-8"), "text/markdown")},
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"filename": "quarterly.md", "chunks": 1, "status": "indexed"}
+    assert stored["source"] == "quarterly.md"
+    assert (tmp_path / "quarterly.md").read_text(encoding="utf-8") == content
+    assert not list(tmp_path.glob(".upload-*"))
+
+
+def test_document_upload_rejects_unsupported_and_oversized_files():
+    client = TestClient(api.app)
+    unsupported = client.post("/documents", files={"file": ("script.py", b"print(1)")})
+    oversized = client.post(
+        "/documents",
+        files={"file": ("large.txt", b"x" * (api.MAX_UPLOAD_BYTES + 1), "text/plain")},
+    )
+
+    assert unsupported.status_code == 415
+    assert oversized.status_code == 413
+
+
+def test_document_upload_does_not_overwrite_data_directory(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "report.md").write_text("Original document", encoding="utf-8")
+    monkeypatch.setattr(api, "DATA_DIR", data_dir)
+
+    response = TestClient(api.app).post(
+        "/documents",
+        files={"file": ("report.md", b"Replacement document", "text/markdown")},
+    )
+
+    assert response.status_code == 409
+    assert (data_dir / "report.md").read_text(encoding="utf-8") == "Original document"
+
+
+def test_replace_source_removes_stale_chunks(monkeypatch):
+    class FakeCollection:
+        def __init__(self):
+            self.deleted = []
+            self.upserted = []
+
+        def get(self, where):
+            assert where == {"source": "report.md"}
+            return {"ids": ["report.md-c0", "report.md-c1"]}
+
+        def upsert(self, **kwargs):
+            self.upserted.extend(kwargs["ids"])
+
+        def delete(self, ids):
+            self.deleted.extend(ids)
+
+    collection = FakeCollection()
+    monkeypatch.setattr(api.store, "get_collection", lambda: collection)
+    monkeypatch.setattr(api.store.embeddings, "embed", lambda texts: [[0.0] for _ in texts])
+
+    count = api.store.replace_source(
+        "report.md",
+        [{"id": "report.md-c0", "text": "Updated", "source": "report.md", "page": 1}],
+    )
+
+    assert count == 1
+    assert collection.upserted == ["report.md-c0"]
+    assert collection.deleted == ["report.md-c1"]
+
+
 def test_analyze_keeps_low_score_chunks(monkeypatch, fake):
     seen = {}
     fake(intent="analyze", code_replies=[GOOD])
@@ -159,3 +244,23 @@ def test_chart_request_overrides_router(monkeypatch, fake):
     monkeypatch.setattr(agent.store, "search", lambda q, **kw: [hit])
     out = agent.ask("Plot revenue as a chart", "t-override")
     assert out["intent"] == "analyze" and any(a.endswith(".png") for a in out["artifacts"])
+
+
+def test_uploaded_document_is_searchable(tmp_path, monkeypatch):
+    filename = "upload-search-test.md"
+    monkeypatch.setattr(api, "UPLOAD_DIR", tmp_path)
+
+    response = TestClient(api.app).post(
+        "/documents",
+        files={
+            "file": (
+                filename,
+                b"The unique upload verification phrase is glacial compass.",
+                "text/markdown",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+    hits = api.store.search("glacial compass", min_score=0.0)
+    assert any(hit["source"] == filename for hit in hits)

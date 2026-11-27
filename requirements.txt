@@ -3,6 +3,7 @@ chromadb
 fastapi
 uvicorn
 httpx
+python-multipart
 pydantic
 sentence-transformers
 pypdf

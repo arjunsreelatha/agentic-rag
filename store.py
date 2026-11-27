@@ -40,6 +40,28 @@ def add_chunks(col, chunks, batch=64):
         )
 
 
+def replace_source(source, chunks, batch=64):
+    """Insert a source's current chunks and remove stale chunks from its previous version."""
+    col = get_collection()
+    existing_ids = set(col.get(where={"source": source})["ids"])
+    new_ids = {chunk["id"] for chunk in chunks}
+
+    for i in range(0, len(chunks), batch):
+        part = chunks[i : i + batch]
+        texts = [chunk["text"] for chunk in part]
+        col.upsert(
+            ids=[chunk["id"] for chunk in part],
+            embeddings=embeddings.embed(texts),
+            documents=texts,
+            metadatas=[{"source": chunk["source"], "page": chunk["page"]} for chunk in part],
+        )
+
+    stale_ids = existing_ids - new_ids
+    if stale_ids:
+        col.delete(ids=list(stale_ids))
+    return len(chunks)
+
+
 def search(query, k=TOP_K, min_score=MIN_SCORE):
     col = get_collection()
     total = col.count()

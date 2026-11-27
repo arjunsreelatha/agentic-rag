@@ -38,6 +38,16 @@ chainlit run ui.py --port 8001   # terminal 2: chat UI
 ```
 Then open http://localhost:8001. The `data/` folder contains a made-up sample report; add your own files and run `python ingest.py` again.
 
+## Upload documents through the API
+
+The backend accepts PDF, Markdown, and plain-text uploads up to 10 MiB. Uploads are indexed immediately and kept in the local `uploads/` directory, separate from the read-only sample `data/` directory. Uploading a file with the same name replaces its previous indexed version.
+
+With the API running, upload a document with:
+```bash
+curl -X POST http://localhost:8000/documents -F "file=@report.pdf"
+```
+The same endpoint is available from the interactive API docs at http://localhost:8000/docs. Uploaded files are included the next time you run `python ingest.py`. The API has no authentication, so do not expose it to untrusted networks.
+
 ## Run with Docker
 ```bash
 copy .env.example .env                     # add your provider settings
@@ -45,7 +55,7 @@ docker compose build
 docker compose run --rm api python ingest.py   # index the files in data/
 docker compose up
 ```
-Open http://localhost:8001 for the chat UI and http://localhost:8000/docs for the API. The LLM key is only given to the `api` container, and the container runs as a non-root user.
+Open http://localhost:8001 for the chat UI and http://localhost:8000/docs for the API. Uploaded documents persist in a separate Docker volume. The LLM key is only given to the `api` container, and the container runs as a non-root user.
 
 ## Tests and evaluation
 ```bash
